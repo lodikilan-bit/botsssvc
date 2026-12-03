@@ -5,10 +5,10 @@ import discord
 from discord.ext import commands
 
 # ==========================================
-# CONFIGURATION (Kinukuha sa Railway Variables)
+# CONFIGURATION
 # ==========================================
 OWNER_ID = int(os.getenv("OWNER_ID", "0")) 
-COMMAND_PREFIX = "."  # <--- BINAGO NATIN ITO
+COMMAND_PREFIX = "."
 MAX_SELFBOTS = 10 
 # ==========================================
 
@@ -43,10 +43,14 @@ class SelfbotController(commands.Bot):
 
 async def connect_client(client, channel_id):
     try:
+        # LOG PARA MALAMAN NATIN KUNG NAKIKITA BA YUNG CHANNEL
+        log.info(f"[{client.user}] Attempting to join channel {channel_id}...")
+        
         await asyncio.wait_for(client.wait_until_ready(), timeout=30)
         channel = client.get_channel(channel_id) or await client.fetch_channel(channel_id)
         
         if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
+            log.warning(f"[{client.user}] Channel {channel_id} is NOT a Voice Channel!")
             return f"{client.user}: not a VC"
 
         lock = client.voice_locks.setdefault(channel.guild.id, asyncio.Lock())
@@ -58,9 +62,11 @@ async def connect_client(client, channel_id):
             else:
                 await channel.connect(self_mute=True, self_deaf=True, timeout=30, reconnect=True)
             client.desired_channels[channel.guild.id] = channel.id
+            
+        log.info(f"[{client.user}] Successfully joined VC!")
         return None
     except Exception as exc:
-        log.warning(f"Join failed for {client.user}: {exc}")
+        log.error(f"[{client.user}] Join failed: {exc}")
         return str(exc)
 
 async def disconnect_client(client, guild_id):
@@ -120,16 +126,27 @@ async def main():
 
     @controller.command(name="join")
     async def join(ctx, channel_id: int):
+        # LOG PARA MALAMAN NATIN KUNG NAKARATING YUNG COMMAND
+        log.info(f"Received .join command from {ctx.author} (ID: {ctx.author.id})")
+        
         if ctx.author.id != OWNER_ID:
+            log.warning(f"Unauthorized command attempt by {ctx.author.id}. Ignoring.")
             return
         if ctx.guild is None:
+            log.warning("Command was not sent in a server.")
             return
 
-        channel = controller.get_channel(channel_id) or await controller.fetch_channel(channel_id)
-        if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
+        log.info(f"OWNER COMMAND: Initiating join for {channel_id}...")
+        
+        try:
+            channel = controller.get_channel(channel_id) or await controller.fetch_channel(channel_id)
+            if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
+                log.warning("Target ID is not a voice channel.")
+                return
+        except Exception as e:
+            log.error(f"Could not find channel: {e}")
             return
 
-        log.info(f"OWNER COMMAND: Joining {channel_id}...")
         for client in all_clients:
             client.desired_channels[ctx.guild.id] = channel_id
 
@@ -138,6 +155,7 @@ async def main():
 
     @controller.command(name="disconnect")
     async def disconnect(ctx):
+        log.info(f"Received .disconnect command from {ctx.author}")
         if ctx.author.id != OWNER_ID:
             return
         if ctx.guild is None:
